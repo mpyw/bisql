@@ -76,7 +76,7 @@ func FuzzBuild(f *testing.F) {
 			if !reflect.DeepEqual(s1.SQL, s2.SQL) {
 				t.Fatalf("non-deterministic SQL:\n a: %q\n b: %q", s1.SQL, s2.SQL)
 			}
-			if !argsEqual(s1.Args, s2.Args) {
+			if !fuzzedArgsEqual(s1.Args, s2.Args) {
 				t.Fatalf("non-deterministic Args:\n a: %#v\n b: %#v", s1.Args, s2.Args)
 			}
 			// SQLWithArgs must never panic and must be deterministic.
@@ -95,30 +95,32 @@ func FuzzBuild(f *testing.F) {
 					continue
 				}
 				// A dialect changes placeholders, never the args.
-				if !argsEqual(s1.Args, ps.Args) {
+				if !fuzzedArgsEqual(s1.Args, ps.Args) {
 					t.Fatalf("cross-dialect Args diverged:\n mysql: %#v\n pg:    %#v", s1.Args, ps.Args)
 				}
-				assertPostgresPlaceholders(t, s1.SQL, ps.SQL, len(ps.Args))
+				assertFuzzedPostgresPlaceholders(t, s1.SQL, ps.SQL, len(ps.Args))
 			}
 		}
 	})
 }
 
-// argsEqual reports whether two Args slices are equal. reflect.DeepEqual is the fast path and
-// the intended semantics; it only reports NaN != NaN, which would turn a perfectly
-// deterministic NaN bind (possibly nested inside a slice/map) into a spurious failure. So when
-// DeepEqual says "not equal" we fall back to valueEqual, a structural walk identical to
-// DeepEqual except that two NaN floats compare equal.
-func argsEqual(a, b []any) bool {
+// fuzzedArgsEqual reports whether two Args slices are equal. reflect.DeepEqual is
+// the fast path and the intended semantics; it only reports NaN != NaN, which
+// would turn a perfectly deterministic NaN bind (possibly nested inside a
+// slice/map) into a spurious failure. So when DeepEqual says "not equal" we fall
+// back to fuzzedValueEqual, a structural walk identical to DeepEqual except that
+// two NaN floats compare equal.
+func fuzzedArgsEqual(a, b []any) bool {
 	if reflect.DeepEqual(a, b) {
 		return true
 	}
-	return valueEqual(reflect.ValueOf(a), reflect.ValueOf(b))
+	return fuzzedValueEqual(reflect.ValueOf(a), reflect.ValueOf(b))
 }
 
-// valueEqual is reflect.DeepEqual with one deviation: NaN == NaN. It recurses through the value
-// shapes a bind can produce (scalars, []any nesting, map[string]any).
-func valueEqual(a, b reflect.Value) bool {
+// fuzzedValueEqual is reflect.DeepEqual with one deviation: NaN == NaN. It
+// recurses through the value shapes a bind can produce (scalars, []any nesting,
+// map[string]any).
+func fuzzedValueEqual(a, b reflect.Value) bool {
 	if !a.IsValid() || !b.IsValid() {
 		return a.IsValid() == b.IsValid()
 	}
@@ -140,7 +142,7 @@ func valueEqual(a, b reflect.Value) bool {
 			return false
 		}
 		for i := 0; i < a.Len(); i++ {
-			if !valueEqual(a.Index(i), b.Index(i)) {
+			if !fuzzedValueEqual(a.Index(i), b.Index(i)) {
 				return false
 			}
 		}
@@ -149,14 +151,14 @@ func valueEqual(a, b reflect.Value) bool {
 		if a.IsNil() || b.IsNil() {
 			return a.IsNil() == b.IsNil()
 		}
-		return valueEqual(a.Elem(), b.Elem())
+		return fuzzedValueEqual(a.Elem(), b.Elem())
 	case reflect.Map:
 		if a.IsNil() != b.IsNil() || a.Len() != b.Len() {
 			return false
 		}
 		for _, k := range a.MapKeys() {
 			bv := b.MapIndex(k)
-			if !bv.IsValid() || !valueEqual(a.MapIndex(k), bv) {
+			if !bv.IsValid() || !fuzzedValueEqual(a.MapIndex(k), bv) {
 				return false
 			}
 		}
@@ -167,8 +169,8 @@ func valueEqual(a, b reflect.Value) bool {
 	}
 }
 
-// assertPostgresPlaceholders verifies that the Postgres build numbers its generated
-// placeholders exactly $1..$n, in order, with no gaps or duplicates.
+// assertFuzzedPostgresPlaceholders verifies that the Postgres build numbers its
+// generated placeholders exactly $1..$n, in order, with no gaps or duplicates.
 //
 // It cannot reliably scan for `$\d+` in the Postgres SQL alone: a generated $1 immediately
 // followed by a literal source digit (e.g. the template `/*a*/0`) yields the text "$10", which
@@ -178,7 +180,7 @@ func valueEqual(a, b reflect.Value) bool {
 // present in both is consumed as text); at a divergence the MySQL side must be a generated `?`
 // facing a Postgres `$`, and — knowing the placeholder must be the next sequential number — the
 // Postgres side is required to read exactly `$k`, leaving any abutting literal digit as text.
-func assertPostgresPlaceholders(t *testing.T, mysql, pg string, n int) {
+func assertFuzzedPostgresPlaceholders(t *testing.T, mysql, pg string, n int) {
 	t.Helper()
 	i, j, counter := 0, 0, 0
 	for i < len(mysql) && j < len(pg) {
