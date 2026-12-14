@@ -7,7 +7,6 @@ import (
 
 	"github.com/mpyw/bisql"
 	"github.com/mpyw/bisql/dialect"
-	"github.com/mpyw/bisql/expr"
 )
 
 // --- Package-level examples: the concepts explained in the README. ---
@@ -330,13 +329,6 @@ func ExampleWithStackedLoader() {
 	// Output:
 	// select id from users where 1 = 1 and status = 'active'
 	// true
-}
-
-// identEvaluator is a minimal expr.Evaluator that resolves an expression as a bare scope key.
-type identEvaluator struct{}
-
-func (identEvaluator) Eval(expression string, scope expr.Scope) (any, error) {
-	return scope[expression], nil
 }
 
 // WithEvaluator replaces the default expr-lang evaluator with a custom one.

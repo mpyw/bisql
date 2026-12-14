@@ -28,11 +28,11 @@ import (
 //	testdata/snapshots/all_in_one.<case>.embedded.sql  values-embedded SQL (when checked)
 //
 // Regenerate with: go test -run TestSnapshots -update
-var update = flag.Bool("update", false, "update golden files in testdata/snapshots")
+var updateSnapshots = flag.Bool("update", false, "update golden files in testdata/snapshots")
 
-func checkGolden(t *testing.T, path, got string) {
+func checkSnapshot(t *testing.T, path, got string) {
 	t.Helper()
-	if *update {
+	if *updateSnapshots {
 		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -56,7 +56,7 @@ func TestSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expand: %v", err)
 	}
-	checkGolden(t, snap("all_in_one.expanded.sql"), expanded)
+	checkSnapshot(t, snap("all_in_one.expanded.sql"), expanded)
 
 	// The full case supplies every optional predicate; rendered under all four dialects it locks
 	// the placeholder numbering. pg_array adds the PostgreSQL-only array bind; the pending/else
@@ -111,9 +111,9 @@ func TestSnapshots(t *testing.T) {
 			if !reflect.DeepEqual(stmt.Args, c.args) {
 				t.Errorf("Args\n got: %#v\nwant: %#v", stmt.Args, c.args)
 			}
-			checkGolden(t, snap("all_in_one."+c.name+".prepared.sql"), stmt.SQL)
+			checkSnapshot(t, snap("all_in_one."+c.name+".prepared.sql"), stmt.SQL)
 			if c.embedded {
-				checkGolden(t, snap("all_in_one."+c.name+".embedded.sql"), stmt.SQLWithArgs())
+				checkSnapshot(t, snap("all_in_one."+c.name+".embedded.sql"), stmt.SQLWithArgs())
 			}
 		})
 	}

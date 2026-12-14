@@ -13,8 +13,8 @@ import (
 	"github.com/mpyw/bisql/expr"
 )
 
-// buildCase is a full-pipeline expectation.
-type buildCase struct {
+// bisqlCase is a full-pipeline expectation.
+type bisqlCase struct {
 	name     string
 	tmpl     string
 	opts     []bisql.Option
@@ -24,7 +24,7 @@ type buildCase struct {
 	withArgs string // checked only when non-empty
 }
 
-func run(t *testing.T, cases []buildCase) {
+func runBisqlCases(t *testing.T, cases []bisqlCase) {
 	t.Helper()
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -39,7 +39,7 @@ func run(t *testing.T, cases []buildCase) {
 			if stmt.SQL != c.sql {
 				t.Errorf("SQL\n got: %q\nwant: %q", stmt.SQL, c.sql)
 			}
-			if !reflect.DeepEqual(nilIfEmpty(stmt.Args), nilIfEmpty(c.args)) {
+			if !reflect.DeepEqual(bisqlArgsOrNil(stmt.Args), bisqlArgsOrNil(c.args)) {
 				t.Errorf("Args\n got: %#v\nwant: %#v", stmt.Args, c.args)
 			}
 			if c.withArgs != "" && stmt.SQLWithArgs() != c.withArgs {
@@ -49,7 +49,7 @@ func run(t *testing.T, cases []buildCase) {
 	}
 }
 
-func nilIfEmpty(a []any) []any {
+func bisqlArgsOrNil(a []any) []any {
 	if len(a) == 0 {
 		return nil
 	}
@@ -57,7 +57,7 @@ func nilIfEmpty(a []any) []any {
 }
 
 func TestBind(t *testing.T) {
-	run(t, []buildCase{
+	runBisqlCases(t, []bisqlCase{
 		{name: "scalar", tmpl: "where name = /*name*/'x'", params: map[string]any{"name": "Alice"},
 			sql: "where name = ?", args: []any{"Alice"}, withArgs: "where name = 'Alice'"},
 		{name: "nil value", tmpl: "where name = /*name*/'x'", params: map[string]any{"name": nil},
@@ -100,7 +100,7 @@ func TestArrayBind(t *testing.T) {
 // FormatLiteral facing a slice), SQLWithArgs falls back to Go's %v dump rather than failing.
 // The bind is a scalar-shaped placeholder, so the whole slice binds as one argument.
 func TestSQLWithArgsFallback(t *testing.T) {
-	run(t, []buildCase{
+	runBisqlCases(t, []bisqlCase{
 		{
 			name:     "mysql slice value falls back to %v",
 			tmpl:     "where ts = ANY(/*ts*/'{}'::x[])",
@@ -113,7 +113,7 @@ func TestSQLWithArgsFallback(t *testing.T) {
 }
 
 func TestLiteral(t *testing.T) {
-	run(t, []buildCase{
+	runBisqlCases(t, []bisqlCase{
 		{name: "int", tmpl: "where a = /*^v*/'x' and b > 1", params: map[string]any{"v": 42}, sql: "where a = 42 and b > 1"},
 		{name: "string escaped", tmpl: "where a = /*^v*/'x'", params: map[string]any{"v": "o'b"}, sql: "where a = 'o''b'"},
 		{name: "nil", tmpl: "where a = /*^v*/'x'", params: map[string]any{"v": nil}, sql: "where a = null"},
@@ -122,7 +122,7 @@ func TestLiteral(t *testing.T) {
 
 func TestIfElseifElse(t *testing.T) {
 	const tmpl = "select 1 where /*%if a == 1*/x = 1/*%elseif a == 2*/y = 2/*%else*/z = 3/*%end*/"
-	run(t, []buildCase{
+	runBisqlCases(t, []bisqlCase{
 		{name: "if", tmpl: tmpl, params: map[string]any{"a": 1}, sql: "select 1 where x = 1"},
 		{name: "elseif", tmpl: tmpl, params: map[string]any{"a": 2}, sql: "select 1 where y = 2"},
 		{name: "else", tmpl: tmpl, params: map[string]any{"a": 9}, sql: "select 1 where z = 3"},
@@ -132,7 +132,7 @@ func TestIfElseifElse(t *testing.T) {
 
 // Anchor idioms: the engine removes nothing, so the author writes 1=1 / trailing id, etc.
 func TestAnchorIdioms(t *testing.T) {
-	run(t, []buildCase{
+	runBisqlCases(t, []bisqlCase{
 		{
 			name:   "dynamic where with 1=1 anchor",
 			tmpl:   "select * from t where 1 = 1 /*%if name != null*/and name = /*name*/'x'/*%end*/ /*%if age != null*/and age > /*age*/0/*%end*/",
@@ -162,7 +162,7 @@ func TestAnchorIdioms(t *testing.T) {
 }
 
 func TestForLoop(t *testing.T) {
-	run(t, []buildCase{
+	runBisqlCases(t, []bisqlCase{
 		{
 			// An OR list: the 1 = 0 anchor absorbs the leading position and each iteration leads
 			// with its own "or", so an empty list renders just the anchor.
@@ -200,7 +200,7 @@ func TestForLoop(t *testing.T) {
 }
 
 func TestComments(t *testing.T) {
-	run(t, []buildCase{
+	runBisqlCases(t, []bisqlCase{
 		{name: "block comment kept", tmpl: "select 1 /** keep */ from t", sql: "select 1 /** keep */ from t"},
 		{name: "hint kept", tmpl: "select /*+ MAX_EXECUTION_TIME(1) */ 1", sql: "select /*+ MAX_EXECUTION_TIME(1) */ 1"},
 		{name: "parser comment removed", tmpl: "select 1 /*%! todo */ from t", sql: "select 1  from t"},
@@ -211,7 +211,7 @@ func TestComments(t *testing.T) {
 // Casts survive after a bind (':' is not a word char); both ::type and CAST(.. AS ..) work.
 func TestCasts(t *testing.T) {
 	pg := []bisql.Option{bisql.WithDialect(dialect.PostgreSQL)}
-	run(t, []buildCase{
+	runBisqlCases(t, []bisqlCase{
 		{name: "colon cast", tmpl: "where n = /*n*/1::bigint", opts: pg, params: map[string]any{"n": 1}, sql: "where n = $1::bigint", args: []any{1}},
 		{name: "cast fn", tmpl: "where c = CAST(/*ts*/'x' AS timestamptz)", opts: pg, params: map[string]any{"ts": "2020-01-01"}, sql: "where c = CAST($1 AS timestamptz)", args: []any{"2020-01-01"}},
 		{name: "cast then and", tmpl: "where a = /*a*/1::int and b = /*b*/2", opts: pg, params: map[string]any{"a": 1, "b": 2}, sql: "where a = $1::int and b = $2", args: []any{1, 2}},
@@ -219,7 +219,7 @@ func TestCasts(t *testing.T) {
 }
 
 func TestQuotedIdentifiers(t *testing.T) {
-	run(t, []buildCase{
+	runBisqlCases(t, []bisqlCase{
 		{name: "double-quoted id with apostrophe", tmpl: `select "it's" from t`, sql: `select "it's" from t`},
 		{name: "backtick id with slashstar", tmpl: "select `a/*b` from t", sql: "select `a/*b` from t"},
 	})
@@ -344,7 +344,7 @@ func TestEmbeddedPointerPromotion(t *testing.T) {
 }
 
 func TestWithEvaluator(t *testing.T) {
-	ev := keyEvaluator{}
+	ev := identEvaluator{}
 	tmpl, err := bisql.Parse("/*%if flag*/x = /*val*/0/*%end*/", bisql.WithEvaluator(ev))
 	if err != nil {
 		t.Fatal(err)
@@ -357,10 +357,6 @@ func TestWithEvaluator(t *testing.T) {
 		t.Errorf("SQL=%q Args=%#v", stmt.SQL, stmt.Args)
 	}
 }
-
-type keyEvaluator struct{}
-
-func (keyEvaluator) Eval(e string, s expr.Scope) (any, error) { return s[e], nil }
 
 // --- @include preprocessing ---
 

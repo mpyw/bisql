@@ -7,7 +7,7 @@ import (
 	"github.com/mpyw/bisql/internal/sqltmpl/parser"
 )
 
-var seeds = []string{
+var fuzzSeeds = []string{
 	"",
 	"select 1",
 	"select * from t where a = /*a*/'x' and b > /*b*/0",
@@ -23,7 +23,7 @@ var seeds = []string{
 // FuzzParse asserts the parser never panics and, when it succeeds on input without a
 // dropped parser-comment (/*%!) or delimiter (;), reproduces the input exactly.
 func FuzzParse(f *testing.F) {
-	for _, s := range seeds {
+	for _, s := range fuzzSeeds {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, src string) {
